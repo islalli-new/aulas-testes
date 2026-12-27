@@ -17,6 +17,7 @@ h1{font-size:34px;line-height:1.08;margin:0 auto 8px}#msg{margin-block:0}
 #map img{position:absolute;width:256px;height:256px}#map svg{position:absolute;inset:0;width:100%;height:100%}
 #credit{position:absolute;right:0;bottom:0;background:#fffd;color:#222;font-size:13px;padding:1px 6px}
 main{padding:20px}#when{font-size:24px;font-weight:700;margin:0}p{margin:0 0 14px}.soft{color:var(--soft);font-size:15px}
+#again{display:block;width:100%;min-height:50px;margin:0 0 14px;border:2px solid var(--btn);border-radius:14px;background:none;color:var(--btn);font:600 17px system-ui,sans-serif}
 a.go{display:block;padding:14px;margin:0 0 20px;border-radius:14px;background:var(--btn);color:var(--on);text-align:center;font-weight:600;text-decoration:none}
 label{display:block;font-weight:700;margin-bottom:6px}
 input{width:100%;min-height:50px;padding:0 12px;border:2px solid var(--soft);border-radius:14px;background:none;color:inherit;font:17px system-ui,sans-serif}
@@ -25,10 +26,11 @@ input{width:100%;min-height:50px;padding:0 12px;border:2px solid var(--soft);bor
 </head>
 <body>
 <header><h1>Onde tá meu amor</h1><p id="msg" role="status">Procurando…</p></header>
-<div id="map" role="img" aria-label="Mapa com o caminho da viagem"></div>
+<div id="map" role="img" aria-label="Mapa em 3D com o ônibus no caminho da viagem"></div>
 <main>
   <p id="when">Nenhum ponto ainda</p>
   <p id="info" class="soft">O primeiro aparece quando o ao vivo for ligado na página da viagem.</p>
+  <button id="again" hidden>Ver o ônibus fazer o caminho de novo</button>
   <a id="here" class="go" target="_blank" rel="noopener" hidden>Ver este ponto no Google Maps</a>
   <a id="route" class="go" target="_blank" rel="noopener" hidden>Quanto falta até o destino</a>
   <label for="dest">Destino final</label>
@@ -48,7 +50,7 @@ if (h.get('k')) { set('k', h.get('k')); if (h.get('d') && !get('d')) set('d', h.
 const secret = h.get('k') || get('k')
 if (get('k')) history.replaceState(null, '', location.pathname)
 
-let points = [], over = null, since = 'all', busy = false
+let points = [], over = null, since = 'all', busy = false, scene = null, flat = false, shown = ''
 try { points = JSON.parse(get('p')) || [] } catch {}
 over = Number(get('fim')) || null
 
@@ -73,10 +75,13 @@ function draw() {
   $('info').textContent = `${new Date(p.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${v}. ${points.length === 1 ? '1 ponto' : points.length + ' pontos'} no caminho.${over ? ' Viagem encerrada.' : ''}`
   $('here').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`
   $('route').href = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lon}&destination=${encodeURIComponent(dest)}&travelmode=driving`
-  drawMap()
+  $('again').hidden = !scene || points.length < 2
+  const now = points.map((q) => q.t).join()
+  if (flat) drawMap()
+  else if (scene && now !== shown) { shown = now; scene.setPoints(points) }
 }
 
-// Mapa simples: ladrilhos do OpenStreetMap com o caminho por cima.
+// Reserva sem 3D: ladrilhos do OpenStreetMap com o caminho por cima.
 function drawMap() {
   const box = $('map'), w = box.clientWidth, H = box.clientHeight
   const unit = points.map((p) => { const s = Math.sin(p.lat * Math.PI / 180); return [(p.lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)] })
@@ -121,6 +126,8 @@ async function poll() {
   draw()
 }
 
+import('./cena.js').then((m) => { scene = m.criarCena($('map')) }).catch(() => { scene = null; flat = true }).then(draw)
+$('again').onclick = () => scene.replay()
 $('dest').value = get('d') || h.get('d') || ''
 $('dest').oninput = () => { set('d', $('dest').value); draw() }
 addEventListener('resize', draw)
