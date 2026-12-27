@@ -32,7 +32,7 @@ textarea{width:100%;height:96px;padding:12px;margin:0 0 10px;border:2px solid va
 label{display:block;font-weight:700;margin:22px 0 6px}
 #share{border:2px solid #c22b21;border-radius:18px;padding:16px 16px 4px;margin:0 0 18px}
 #rec.on{background:#c22b21;border-color:#c22b21;color:#fff}
-#log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log small{display:block;color:var(--soft);font-size:14px}
+#log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log img{display:block;width:100%;max-height:340px;object-fit:cover;border-radius:12px;margin-top:6px}#log small{display:block;color:var(--soft);font-size:14px}
 #heart{position:fixed;inset:0;z-index:2;overflow:auto;background:#c22b21;color:#fff;padding:max(24px,env(safe-area-inset-top)) 20px 24px;text-align:center}
 #heart>*{max-width:420px;margin-inline:auto}#heart h2{font-size:30px}#heart button{border-color:#fff;color:#fff}
 canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:none;border-radius:24px;background:#a82118}
@@ -69,13 +69,17 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
     <textarea id="note" placeholder="O que você está vendo?"></textarea>
     <button id="save">Guardar anotação</button>
     <button id="rec">Gravar áudio</button>
+    <button id="shoot">Tirar foto</button>
+    <button id="pick">Escolher da galeria</button>
+    <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+    <input id="gal" type="file" accept="image/*" multiple hidden>
   </div>
   <ul id="log"></ul>
   <button id="end">Encerrar a viagem</button>
   <button id="send">Enviar a viagem</button>
   <textarea id="raw" readonly hidden aria-label="Dados da viagem"></textarea>
   <p>Abra quando quiser, espere aparecer “Ponto guardado” e pode bloquear a tela. Com a página aberta, ela marca outro ponto a cada 10 minutos.</p>
-  <p class="soft">Anotações e áudios ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
+  <p class="soft">Anotações, áudios e fotos ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
   <button id="clear">Apagar tudo</button>
 </main>
 <section id="heart" role="dialog" aria-modal="true" aria-labelledby="ht" hidden>
@@ -97,7 +101,7 @@ const installed = navigator.standalone === true || matchMedia('(display-mode: st
 // O iPhone separa os dados do ícone e do Safari: pede a instalação antes do primeiro ponto.
 let gate = !installed && !load().length
 let points = load(), watch = null, timer = null, best = null, lastTry = 0, armed = null
-let notes = read(NOTES, []), end = read(END, null), audios = [], pack = null, recorder = null, recTimer = null
+let notes = read(NOTES, []), end = read(END, null), audios = [], photos = [], pack = null, recorder = null, recTimer = null
 
 const hour = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
@@ -200,7 +204,7 @@ function drawShare() {
   $('sharebtn').textContent = live.on ? 'Parar de mostrar ao vivo' : 'Mostrar onde estou ao vivo'
   $('sharetxt').textContent = live.on
     ? `Ligado: quem te mandou este link vê num mapa cada ponto que você marca.${wait ? ` Na fila, esperando internet: ${wait}.` : ''}`
-    : 'Se você ligar, quem te mandou este link vê num mapa os pontos que você já marcou e os próximos. Anotações e áudios não vão. Você para quando quiser.'
+    : 'Se você ligar, quem te mandou este link vê num mapa os pontos que você já marcou e os próximos. Anotações, áudios e fotos não vão. Você para quando quiser.'
 }
 $('sharebtn').onclick = () => {
   live = { ...live, on: !live.on }
@@ -208,7 +212,7 @@ $('sharebtn').onclick = () => {
 }
 addEventListener('online', sync)
 
-// Áudios: IndexedDB, porque não cabem no localStorage.
+// Áudios e fotos: IndexedDB (loja "audios"), porque não cabem no localStorage.
 const db = new Promise((ok, no) => {
   const q = indexedDB.open('viagem', 1)
   q.onupgradeneeded = () => q.result.createObjectStore('audios', { keyPath: 't' })
@@ -232,22 +236,24 @@ async function repack() {
   const mine = ++packing
   pack = null
   drawShare(); sync()
-  const none = !points.length && !notes.length && !audios.length
+  const none = !points.length && !notes.length && !audios.length && !photos.length
   $('send').disabled = true
   $('clear').disabled = none
-  const list = []
-  for (const a of audios) list.push({ t: a.t, seg: a.seg, tipo: a.type, base64: await base64(a.buf, a.type) })
+  const list = [], pics = []
+  for (const a of audios) list.push({ t: a.t, seg: a.seg, tipo: a.type, base64: await (a.b64 ??= base64(a.buf, a.type)) })
+  for (const f of photos) pics.push({ t: f.t, tirada: f.tirada, tipo: f.type, base64: await (f.b64 ??= base64(f.buf, f.type)) })
   if (mine !== packing) return
-  pack = JSON.stringify({ viagem: 2, pontos: points, notas: notes, audios: list, fim: end })
+  pack = JSON.stringify({ viagem: 2, pontos: points, notas: notes, audios: list, fotos: pics, fim: end })
   $('send').disabled = none
 }
 
 function drawLog() {
-  const items = [...notes.map((x) => ({ t: x.t, text: x.texto })), ...audios.map((x) => ({ t: x.t, text: `Áudio de ${x.seg} s` }))].sort((x, y) => y.t - x.t)
+  const items = [...notes.map((x) => ({ t: x.t, text: x.texto })), ...audios.map((x) => ({ t: x.t, text: `Áudio de ${x.seg} s` })), ...photos.map((x) => ({ t: x.t, text: 'Foto', src: x.url ??= URL.createObjectURL(new Blob([x.buf], { type: x.type })) }))].sort((x, y) => y.t - x.t)
   $('log').replaceChildren(...items.map((x) => {
     const li = document.createElement('li'), when = document.createElement('small')
     when.textContent = hour(x.t)
     li.append(when, x.text)
+    if (x.src) { const img = new Image(); img.src = x.src; img.alt = `Foto de ${hour(x.t)}`; img.loading = 'lazy'; li.append(img) }
     return li
   }))
 }
@@ -292,6 +298,48 @@ $('rec').onclick = async () => {
   $('rec').classList.add('on'); tick(); recTimer = setInterval(tick, 1000)
   say('Gravando. Não bloqueie a tela até parar.')
 }
+
+// Reduz a foto antes de guardar: o lado maior fica com até 1600 px.
+async function shrink(file) {
+  const url = URL.createObjectURL(file), img = new Image()
+  try {
+    img.src = url
+    await img.decode()
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas')
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8))
+    c.width = c.height = 0
+    return await blob.arrayBuffer()
+  } finally { URL.revokeObjectURL(url) }
+}
+let adding = false
+async function addPhotos(input) {
+  const files = [...input.files]
+  input.value = ''
+  if (!files.length || adding) return
+  adding = true
+  $('shoot').disabled = $('pick').disabled = true
+  let ok = 0
+  for (const f of files) {
+    say(files.length > 1 ? `Guardando foto ${ok + 1} de ${files.length}…` : 'Guardando a foto…')
+    const taken = [...audios, ...photos].map((x) => x.t)
+    let t = Date.now()
+    while (taken.includes(t)) t++
+    try {
+      const item = { t, tirada: f.lastModified, type: 'image/jpeg', buf: await shrink(f) }
+      await store('readwrite', (o) => o.put(item))
+      photos.push(item); ok++
+    } catch {}
+  }
+  adding = false
+  $('shoot').disabled = $('pick').disabled = false
+  drawLog(); repack()
+  say(ok === files.length ? (ok > 1 ? `${ok} fotos guardadas no celular.` : 'Foto guardada no celular.') : `Guardei ${ok} de ${files.length}. Tente as outras de novo.`)
+}
+$('shoot').onclick = () => $('cam').click()
+$('pick').onclick = () => $('gal').click()
+$('cam').onchange = $('gal').onchange = (e) => addPhotos(e.target)
 
 $('send').onclick = async () => {
   const text = pack
@@ -384,20 +432,24 @@ $('force').onclick = () => { clearTimeout(judge); finishTrip(null) }
 
 $('clear').onclick = async () => {
   if (!armed) {
-    $('clear').textContent = 'Toque de novo para apagar pontos, anotações e áudios'
+    $('clear').textContent = 'Toque de novo para apagar pontos, anotações, áudios e fotos'
     armed = setTimeout(() => { armed = null; $('clear').textContent = 'Apagar tudo' }, 4000)
     return
   }
   clearTimeout(armed); armed = null
   $('clear').textContent = 'Apagar tudo'
-  if (recorder) { say('Pare a gravação antes de apagar.'); return }
+  if (recorder || adding) { say('Espere guardar antes de apagar.'); return }
   try { for (const k of [KEY, NOTES, END, DRAFT, LIVE]) localStorage.removeItem(k) } catch {}
   await store('readwrite', (o) => o.clear()).catch(() => {})
-  points = []; notes = []; audios = []; end = null; live = { on: false, sent: 0, fim: null }; $('note').value = ''; $('raw').hidden = true; $('raw').value = ''
+  points = []; notes = []; audios = []; photos.forEach((f) => URL.revokeObjectURL(f.url)); photos = []; end = null; live = { on: false, sent: 0, fim: null }; $('note').value = ''; $('raw').hidden = true; $('raw').value = ''
   draw(); drawLog(); showEnd(); repack(); say('Tudo apagado.')
 }
 
 addEventListener('resize', draw)
+// Versão nova instalada: recarrega, se ela não estiver no meio de nada.
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => {
+  if (!recorder && !adding && $('heart').hidden && document.activeElement !== $('note')) location.reload()
+}, { once: true })
 navigator.serviceWorker?.register('sw.js').catch(() => {})
 navigator.storage?.persist?.().catch(() => {})
 function showGate() {
@@ -414,8 +466,10 @@ if (!gate) showEnd()
 capture()
 repack()
 store('readonly', (o) => o.getAll()).then((all) => {
-  const have = new Set(audios.map((a) => a.t))
-  audios = [...all.filter((a) => !have.has(a.t)), ...audios]
+  const have = new Set([...audios, ...photos].map((a) => a.t)), old = all.filter((a) => !have.has(a.t))
+  const pic = (a) => a.type.startsWith('image/')
+  audios = [...old.filter((a) => !pic(a)), ...audios]
+  photos = [...old.filter(pic), ...photos]
   drawLog(); repack()
 }).catch(() => {})
 }
