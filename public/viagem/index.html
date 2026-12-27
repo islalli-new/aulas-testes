@@ -30,6 +30,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 [hidden]{display:none!important}ol{padding-left:1.3em;margin:0 0 18px}li{margin-bottom:10px}h2{font-size:24px;line-height:1.2;margin:0 0 12px}
 textarea{width:100%;height:96px;padding:12px;margin:0 0 10px;border:2px solid var(--soft);border-radius:14px;background:none;color:inherit;font:17px/1.4 system-ui,sans-serif}
 label{display:block;font-weight:700;margin:22px 0 6px}
+#share{border:2px solid #c22b21;border-radius:18px;padding:16px 16px 4px;margin:0 0 18px}
 #rec.on{background:#c22b21;border-color:#c22b21;color:#fff}
 #log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log small{display:block;color:var(--soft);font-size:14px}
 #heart{position:fixed;inset:0;z-index:2;overflow:auto;background:#c22b21;color:#fff;padding:max(24px,env(safe-area-inset-top)) 20px 24px;text-align:center}
@@ -57,6 +58,11 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
 <main id="app">
   <p id="n"></p>
   <p id="last" class="soft"></p>
+  <section id="share">
+    <h2>Seu amor quer acompanhar a viagem</h2>
+    <p id="sharetxt"></p>
+    <button id="sharebtn"></button>
+  </section>
   <div id="live">
     <button id="now">Marcar onde estou agora</button>
     <label for="note">Anotação</label>
@@ -69,7 +75,7 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
   <button id="send">Enviar a viagem</button>
   <textarea id="raw" readonly hidden aria-label="Dados da viagem"></textarea>
   <p>Abra quando quiser, espere aparecer “Ponto guardado” e pode bloquear a tela. Com a página aberta, ela marca outro ponto a cada 10 minutos.</p>
-  <p class="soft">Pontos, anotações e áudios ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
+  <p class="soft">Anotações e áudios ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
   <button id="clear">Apagar tudo</button>
 </main>
 <section id="heart" role="dialog" aria-modal="true" aria-labelledby="ht" hidden>
@@ -81,7 +87,7 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
 </section>
 <script>
 {
-const KEY = 'viagem-pontos-v1', NOTES = 'viagem-notas-v1', END = 'viagem-fim-v1', DRAFT = 'viagem-rascunho-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
+const KEY = 'viagem-pontos-v1', NOTES = 'viagem-notas-v1', END = 'viagem-fim-v1', DRAFT = 'viagem-rascunho-v1', LIVE = 'viagem-aovivo-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
 const $ = (id) => document.getElementById(id)
 const say = (t) => { $('msg').textContent = t }
 const read = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or } catch { return or } }
@@ -158,6 +164,50 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (Date.now() - lastTry >= EVERY) capture() }, 15e3)
 $('now').onclick = capture
 
+// Ao vivo: só com a permissão dela. Cada pacote sai cifrado e só o link de quem acompanha abre.
+const TOPIC = 'viagem-47939d084327caa63b087924', PUB = { kty: 'EC', crv: 'P-256', x: 'xMWu9doCyEIuEXZzwJDzq2X_Ixd0Xxvkn_1osg44dgQ', y: 'kgwWxj3S_fAMSen1idkZkB49f9aDIdAonDBqNS5QWn8' }
+let live = read(LIVE, { on: false, sent: 0, fim: null }), sending = false
+
+async function seal(data) {
+  const curve = { name: 'ECDH', namedCurve: 'P-256' }
+  const theirs = await crypto.subtle.importKey('jwk', PUB, curve, false, [])
+  const mine = await crypto.subtle.generateKey(curve, false, ['deriveKey'])
+  const aes = await crypto.subtle.deriveKey({ name: 'ECDH', public: theirs }, mine.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, new TextEncoder().encode(JSON.stringify(data)))
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', mine.publicKey)), ...iv, ...new Uint8Array(body)))
+}
+
+// Manda o que falta; sem internet, fica na fila até a próxima vez.
+async function sync() {
+  if (sending || !live.on) return
+  sending = true
+  try {
+    for (;;) {
+      const p = points.filter((x) => x.t > live.sent).slice(0, 15), fim = end?.t ?? null
+      if (!live.on || (!p.length && fim === live.fim)) break
+      const res = await fetch(`https://ntfy.sh/${TOPIC}`, { method: 'POST', body: await seal({ p, fim }) })
+      if (!res.ok) break
+      live = { ...live, sent: p.length ? p.at(-1).t : live.sent, fim }
+      write(LIVE, live)
+    }
+  } catch {}
+  sending = false
+  drawShare()
+}
+function drawShare() {
+  const wait = points.filter((x) => x.t > live.sent).length
+  $('sharebtn').textContent = live.on ? 'Parar de mostrar ao vivo' : 'Mostrar onde estou ao vivo'
+  $('sharetxt').textContent = live.on
+    ? `Ligado: quem te mandou este link vê num mapa cada ponto que você marca.${wait ? ` Na fila, esperando internet: ${wait}.` : ''}`
+    : 'Se você ligar, quem te mandou este link vê num mapa os pontos que você já marcou e os próximos. Anotações e áudios não vão. Você para quando quiser.'
+}
+$('sharebtn').onclick = () => {
+  live = { ...live, on: !live.on }
+  write(LIVE, live); drawShare(); sync()
+}
+addEventListener('online', sync)
+
 // Áudios: IndexedDB, porque não cabem no localStorage.
 const db = new Promise((ok, no) => {
   const q = indexedDB.open('viagem', 1)
@@ -181,6 +231,7 @@ let packing = 0
 async function repack() {
   const mine = ++packing
   pack = null
+  drawShare(); sync()
   const none = !points.length && !notes.length && !audios.length
   $('send').disabled = true
   $('clear').disabled = none
@@ -340,9 +391,9 @@ $('clear').onclick = async () => {
   clearTimeout(armed); armed = null
   $('clear').textContent = 'Apagar tudo'
   if (recorder) { say('Pare a gravação antes de apagar.'); return }
-  try { for (const k of [KEY, NOTES, END, DRAFT]) localStorage.removeItem(k) } catch {}
+  try { for (const k of [KEY, NOTES, END, DRAFT, LIVE]) localStorage.removeItem(k) } catch {}
   await store('readwrite', (o) => o.clear()).catch(() => {})
-  points = []; notes = []; audios = []; end = null; $('note').value = ''; $('raw').hidden = true; $('raw').value = ''
+  points = []; notes = []; audios = []; end = null; live = { on: false, sent: 0, fim: null }; $('note').value = ''; $('raw').hidden = true; $('raw').value = ''
   draw(); drawLog(); showEnd(); repack(); say('Tudo apagado.')
 }
 

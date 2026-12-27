@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#c22b21">
+<title>Onde tá meu amor</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#241210);--ink:light-dark(#35100c,#fbeeec);--soft:light-dark(#75534f,#cfaea9);--btn:light-dark(#a82118,#ffaea6);--on:light-dark(#fff,#35100c)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+header{background:#c22b21;color:#fff;padding:26px 20px 18px}
+header>*,main{max-width:720px;margin-inline:auto}
+h1{font-size:34px;line-height:1.08;margin:0 auto 8px}#msg{margin-block:0}
+#map{position:relative;height:52vh;min-height:280px;overflow:hidden;background:#e9e2d8}
+#map img{position:absolute;width:256px;height:256px}#map svg{position:absolute;inset:0;width:100%;height:100%}
+#credit{position:absolute;right:0;bottom:0;background:#fffd;color:#222;font-size:13px;padding:1px 6px}
+main{padding:20px}#when{font-size:24px;font-weight:700;margin:0}p{margin:0 0 14px}.soft{color:var(--soft);font-size:15px}
+a.go{display:block;padding:14px;margin:0 0 20px;border-radius:14px;background:var(--btn);color:var(--on);text-align:center;font-weight:600;text-decoration:none}
+label{display:block;font-weight:700;margin-bottom:6px}
+input{width:100%;min-height:50px;padding:0 12px;border:2px solid var(--soft);border-radius:14px;background:none;color:inherit;font:17px system-ui,sans-serif}
+[hidden]{display:none!important}:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+</style>
+</head>
+<body>
+<header><h1>Onde tá meu amor</h1><p id="msg" role="status">Procurando…</p></header>
+<div id="map" role="img" aria-label="Mapa com o caminho da viagem"></div>
+<main>
+  <p id="when">Nenhum ponto ainda</p>
+  <p id="info" class="soft">O primeiro aparece quando o ao vivo for ligado na página da viagem.</p>
+  <a id="here" class="go" target="_blank" rel="noopener" hidden>Ver este ponto no Google Maps</a>
+  <a id="route" class="go" target="_blank" rel="noopener" hidden>Quanto falta até o destino</a>
+  <label for="dest">Destino final</label>
+  <input id="dest" autocomplete="off" placeholder="Rua, número, cidade">
+  <p class="soft" style="margin-top:8px">O destino fica só neste aparelho. A página procura pontos novos a cada minuto.</p>
+</main>
+<script>
+{
+const TOPIC = 'viagem-47939d084327caa63b087924', PUB = { kty: 'EC', crv: 'P-256', x: 'xMWu9doCyEIuEXZzwJDzq2X_Ixd0Xxvkn_1osg44dgQ', y: 'kgwWxj3S_fAMSen1idkZkB49f9aDIdAonDBqNS5QWn8' }
+const $ = (id) => document.getElementById(id)
+const get = (k) => { try { return localStorage.getItem('onde-' + k) } catch { return null } }
+const set = (k, v) => { try { localStorage.setItem('onde-' + k, v) } catch {} }
+
+// O link traz a chave de leitura depois do #, que o navegador não manda ao servidor.
+const h = new URLSearchParams(location.hash.slice(1))
+if (h.get('k')) { set('k', h.get('k')); if (h.get('d') && !get('d')) set('d', h.get('d')) }
+const secret = h.get('k') || get('k')
+if (get('k')) history.replaceState(null, '', location.pathname)
+
+let points = [], over = null, since = 'all', busy = false
+try { points = JSON.parse(get('p')) || [] } catch {}
+over = Number(get('fim')) || null
+
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+const key = secret && crypto.subtle.importKey('jwk', { ...PUB, d: secret }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey'])
+async function unseal(text) {
+  const b = bytes(text)
+  const their = await crypto.subtle.importKey('raw', b.slice(0, 65), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+  const aes = await crypto.subtle.deriveKey({ name: 'ECDH', public: their }, await key, { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(65, 77) }, aes, b.slice(77))))
+}
+const valid = (p) => p && [p.t, p.lat, p.lon].every(Number.isFinite) && Math.abs(p.lat) < 85 && Math.abs(p.lon) <= 180
+
+const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'agora mesmo' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min` }
+
+function draw() {
+  const p = points.at(-1), dest = $('dest').value.trim()
+  $('here').hidden = !p; $('route').hidden = !p || !dest
+  if (!p) return
+  $('when').textContent = `Último ponto ${ago(p.t)}`
+  const v = Number.isFinite(p.vel) && p.vel > 1 ? `, a ${Math.round(p.vel * 3.6)} km/h` : ''
+  $('info').textContent = `${new Date(p.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${v}. ${points.length === 1 ? '1 ponto' : points.length + ' pontos'} no caminho.${over ? ' Viagem encerrada.' : ''}`
+  $('here').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`
+  $('route').href = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lon}&destination=${encodeURIComponent(dest)}&travelmode=driving`
+  drawMap()
+}
+
+// Mapa simples: ladrilhos do OpenStreetMap com o caminho por cima.
+function drawMap() {
+  const box = $('map'), w = box.clientWidth, H = box.clientHeight
+  const unit = points.map((p) => { const s = Math.sin(p.lat * Math.PI / 180); return [(p.lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)] })
+  const xs = unit.map((u) => u[0]), ys = unit.map((u) => u[1])
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  let z = 14
+  while (z > 3 && ((x1 - x0) * 256 * 2 ** z > w - 60 || (y1 - y0) * 256 * 2 ** z > H - 60)) z--
+  const n = 2 ** z, ox = (x0 + x1) / 2 * 256 * n - w / 2, oy = (y0 + y1) / 2 * 256 * n - H / 2
+  box.replaceChildren()
+  for (let x = Math.floor(ox / 256); x * 256 < ox + w; x++) for (let y = Math.floor(oy / 256); y * 256 < oy + H; y++) {
+    if (y < 0 || y >= n) continue
+    const i = new Image()
+    i.alt = ''; i.style.left = `${x * 256 - ox}px`; i.style.top = `${y * 256 - oy}px`
+    i.src = `https://tile.openstreetmap.org/${z}/${((x % n) + n) % n}/${y}.png`
+    box.append(i)
+  }
+  const at = unit.map(([x, y]) => [(x * 256 * n - ox).toFixed(1), (y * 256 * n - oy).toFixed(1)]), [lx, ly] = at.at(-1)
+  box.insertAdjacentHTML('beforeend', `<svg><polyline points="${at.join(' ')}" fill="none" stroke="#c22b21" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="#fff" stroke="#c22b21" stroke-width="2"/>`).join('')}<path transform="translate(${lx} ${ly}) scale(1.5)" d="M0 9C-18-3-9-14 0-6 9-14 18-3 0 9Z" fill="#c22b21" stroke="#fff" stroke-width="2"/></svg><a id="credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>`)
+}
+
+async function poll() {
+  if (busy || document.hidden) return
+  busy = true
+  try {
+    const r = await fetch(`https://ntfy.sh/${TOPIC}/json?poll=1&since=${since}`)
+    if (!r.ok) throw new Error(r.status)
+    for (const line of (await r.text()).split('\n').filter(Boolean)) {
+      const m = JSON.parse(line)
+      if (m.event !== 'message') continue
+      since = m.id
+      let d
+      try { d = await unseal(m.message) } catch { continue } // não é da viagem
+      const have = new Set(points.map((p) => p.t))
+      points.push(...(d.p || []).filter((p) => valid(p) && !have.has(p.t)))
+      if ('fim' in d) over = d.fim
+    }
+    points.sort((a, b) => a.t - b.t)
+    set('p', JSON.stringify(points)); set('fim', over || '')
+    $('msg').textContent = over ? 'Viagem encerrada.' : points.length ? 'Acompanhando a viagem.' : 'Tudo pronto. Esperando o primeiro ponto.'
+  } catch { $('msg').textContent = 'Sem conexão agora. Tento de novo em um minuto.' }
+  busy = false
+  draw()
+}
+
+$('dest').value = get('d') || h.get('d') || ''
+$('dest').oninput = () => { set('d', $('dest').value); draw() }
+addEventListener('resize', draw)
+document.addEventListener('visibilitychange', poll)
+draw()
+if (secret) { poll(); setInterval(poll, 60e3) } else $('msg').textContent = 'Este endereço só funciona com o link completo.'
+}
+</script>
+</body>
+</html>
