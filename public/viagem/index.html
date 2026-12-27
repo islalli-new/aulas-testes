@@ -11,14 +11,14 @@
 <link rel="apple-touch-icon" href="icon.png">
 <title>Diário da viagem</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#10201c);--ink:light-dark(#142b25,#eef7f3);--soft:light-dark(#50655f,#a9c0b8);--top:#ffcf33;--btn:light-dark(#0b5b48,#7fe0c0);--on:light-dark(#fff,#0b2019)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10201c);--ink:light-dark(#142b25,#eef7f3);--soft:light-dark(#50655f,#a9c0b8);--top:#ffcf33;--tile:light-dark(#eef4ea,#1c322c);--btn:light-dark(#0b5b48,#7fe0c0);--on:light-dark(#fff,#0b2019)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
 header{background:var(--top);color:#142b25;padding:28px 20px 20px}
 header>*,main{max-width:560px;margin-inline:auto}
 h1{font-size:34px;line-height:1.08;margin:0 auto 8px}
-#msg{margin-block:0;min-height:3em}
-svg{display:block;width:100%;height:190px;margin-top:12px}
+#msg{margin-block:0;min-height:1.5em}
+svg{display:block;width:100%;height:130px;margin-top:8px}
 main{padding:20px}
 #n{font-size:24px;font-weight:700;margin:0}
 p{margin:0 0 14px}.soft{color:var(--soft);font-size:15px}
@@ -32,10 +32,20 @@ textarea{width:100%;height:96px;padding:12px;margin:0 0 10px;border:2px solid va
 label{display:block;font-weight:700;margin:22px 0 6px}
 #share{border:2px solid #c22b21;border-radius:18px;padding:16px 16px 4px;margin:0 0 18px}
 #rec.on{background:#c22b21;border-color:#c22b21;color:#fff}
-#log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log img{display:block;width:100%;max-height:340px;object-fit:cover;border-radius:12px;margin-top:6px}#log small{display:block;color:var(--soft);font-size:14px}
+#log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log small{display:block;color:var(--soft);font-size:14px}
 #heart{position:fixed;inset:0;z-index:2;overflow:auto;background:#c22b21;color:#fff;padding:max(24px,env(safe-area-inset-top)) 20px 24px;text-align:center}
 #heart>*{max-width:420px;margin-inline:auto}#heart h2{font-size:30px}#heart button{border-color:#fff;color:#fff}
 canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:none;border-radius:24px;background:#a82118}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.tiles button{aspect-ratio:1;min-height:0;margin:0;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:18px;background:var(--tile);color:var(--ink);font-size:14px}
+.tiles svg{width:30px;height:30px;margin:0;fill:none;stroke:var(--btn);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#rec.on svg{stroke:#fff}
+#write{display:flex;gap:10px;margin-bottom:18px}#write textarea{flex:1;min-width:0;height:64px;margin:0;border:0;background:var(--tile);resize:none}#write button{width:auto;min-height:0;margin:0;padding:0 16px;border:0;background:var(--btn);color:var(--on);font-size:15px}
+#pics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#pics button{aspect-ratio:1;min-height:0;margin:0;padding:0;border:0;border-radius:10px;overflow:hidden}#pics img{display:block;width:100%;height:100%;object-fit:cover}
+#pics .big{grid-column:1/-1;aspect-ratio:auto}
+#share{border:0;background:var(--tile);border-radius:18px;padding:16px;margin:0 0 14px}#share h2{font-size:18px;margin-bottom:4px}#share p{font-size:15px;margin-bottom:10px}#share button{min-height:46px;margin:0;font-size:16px}
+.pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px}
 </style>
 </head>
 <body>
@@ -58,28 +68,33 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
 <main id="app">
   <p id="n"></p>
   <p id="last" class="soft"></p>
+  <div id="live">
+    <div class="tiles">
+      <button id="now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Marcar</button>
+      <button id="shoot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4Z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto</button>
+      <button id="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4.5 17.5 5-4.5 3.5 3 3-2.5 3.5 3.5"/></svg>Galeria</button>
+      <button id="rec"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span id="reclbl">Áudio</span></button>
+    </div>
+    <div id="write">
+      <textarea id="note" rows="2" aria-label="Anotação" placeholder="O que você está vendo?"></textarea>
+      <button id="save">Guardar</button>
+    </div>
+    <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+    <input id="gal" type="file" accept="image/*" multiple hidden>
+  </div>
+  <div id="pics"></div>
+  <ul id="log"></ul>
   <section id="share">
     <h2>Seu amor quer acompanhar a viagem</h2>
     <p id="sharetxt"></p>
     <button id="sharebtn"></button>
   </section>
-  <div id="live">
-    <button id="now">Marcar onde estou agora</button>
-    <label for="note">Anotação</label>
-    <textarea id="note" placeholder="O que você está vendo?"></textarea>
-    <button id="save">Guardar anotação</button>
-    <button id="rec">Gravar áudio</button>
-    <button id="shoot">Tirar foto</button>
-    <button id="pick">Escolher da galeria</button>
-    <input id="cam" type="file" accept="image/*" capture="environment" hidden>
-    <input id="gal" type="file" accept="image/*" multiple hidden>
+  <div class="pair">
+    <button id="end">Encerrar</button>
+    <button id="send">Enviar a viagem</button>
   </div>
-  <ul id="log"></ul>
-  <button id="end">Encerrar a viagem</button>
-  <button id="send">Enviar a viagem</button>
   <textarea id="raw" readonly hidden aria-label="Dados da viagem"></textarea>
-  <p>Abra quando quiser, espere aparecer “Ponto guardado” e pode bloquear a tela. Com a página aberta, ela marca outro ponto a cada 10 minutos.</p>
-  <p class="soft">Anotações, áudios e fotos ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
+  <p class="soft">Com a página aberta, entra um ponto a cada 10 minutos. Anotações, áudios e fotos ficam só neste celular até você tocar em Enviar. Use sempre o mesmo ícone ou navegador e não limpe os dados dele.</p>
   <button id="clear">Apagar tudo</button>
 </main>
 <section id="heart" role="dialog" aria-modal="true" aria-labelledby="ht" hidden>
@@ -109,7 +124,7 @@ function draw() {
   const n = points.length, p = points[n - 1]
   $('n').textContent = n === 1 ? '1 ponto guardado' : `${n} pontos guardados`
   $('last').textContent = p ? `Último: ${hour(p.t)}, precisão de ${p.acc} m` : 'O primeiro entra assim que o GPS responder.'
-  const svg = $('map'), w = svg.clientWidth, h = 190, pad = 16
+  const svg = $('map'), w = svg.clientWidth, h = 130, pad = 16
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
   if (!n) { svg.innerHTML = ''; return }
   const k = Math.cos(points[0].lat * Math.PI / 180)
@@ -248,13 +263,20 @@ async function repack() {
 }
 
 function drawLog() {
-  const items = [...notes.map((x) => ({ t: x.t, text: x.texto })), ...audios.map((x) => ({ t: x.t, text: `Áudio de ${x.seg} s` })), ...photos.map((x) => ({ t: x.t, text: 'Foto', src: x.url ??= URL.createObjectURL(new Blob([x.buf], { type: x.type })) }))].sort((x, y) => y.t - x.t)
+  const items = [...notes.map((x) => ({ t: x.t, text: x.texto })), ...audios.map((x) => ({ t: x.t, text: `Áudio de ${x.seg} s` }))].sort((x, y) => y.t - x.t)
   $('log').replaceChildren(...items.map((x) => {
     const li = document.createElement('li'), when = document.createElement('small')
     when.textContent = hour(x.t)
     li.append(when, x.text)
-    if (x.src) { const img = new Image(); img.src = x.src; img.alt = `Foto de ${hour(x.t)}`; img.loading = 'lazy'; li.append(img) }
     return li
+  }))
+  $('pics').replaceChildren(...[...photos].sort((x, y) => y.t - x.t).map((x) => {
+    const b = document.createElement('button'), img = new Image()
+    img.src = x.url ??= URL.createObjectURL(new Blob([x.buf], { type: x.type }))
+    img.alt = `Foto de ${hour(x.t)}`
+    b.append(img)
+    b.onclick = () => b.classList.toggle('big')
+    return b
   }))
 }
 
@@ -285,7 +307,7 @@ $('rec').onclick = async () => {
     clearInterval(recTimer)
     stream.getTracks().forEach((k) => k.stop())
     recorder = null
-    $('rec').classList.remove('on'); $('rec').textContent = 'Gravar áudio'
+    $('rec').classList.remove('on'); $('reclbl').textContent = 'Áudio'
     if (!parts.length) { say('O áudio saiu vazio. Tente de novo.'); return }
     const type = rec.mimeType || parts[0].type
     const item = { t, seg: Math.max(1, Math.round((Date.now() - t) / 1000)), type, buf: await new Blob(parts, { type }).arrayBuffer() }
@@ -293,10 +315,10 @@ $('rec').onclick = async () => {
     audios.push(item)
     drawLog(); repack(); say('Áudio guardado no celular.')
   }
-  const tick = () => { $('rec').textContent = `Parar e guardar (${Math.round((Date.now() - t) / 1000)} s)` }
+  const tick = () => { $('reclbl').textContent = `Parar ${Math.round((Date.now() - t) / 1000)} s` }
   rec.start(1000)
   $('rec').classList.add('on'); tick(); recTimer = setInterval(tick, 1000)
-  say('Gravando. Não bloqueie a tela até parar.')
+  say('Gravando. Toque em Parar para guardar, sem bloquear a tela.')
 }
 
 // Reduz a foto antes de guardar: o lado maior fica com até 1600 px.
@@ -415,7 +437,7 @@ function finishTrip(drawn) {
 }
 function showEnd() {
   $('live').hidden = Boolean(end)
-  $('end').textContent = end ? 'Reabrir a viagem' : 'Encerrar a viagem'
+  $('end').textContent = end ? 'Reabrir' : 'Encerrar'
   if (end) say(`${end.coracao ? 'Coração recebido. ' : ''}Viagem encerrada. Com internet, toque em “Enviar a viagem”.`)
 }
 $('end').onclick = () => {

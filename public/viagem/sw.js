@@ -1,5 +1,5 @@
 // Guarda só esta página, para ela abrir mesmo sem sinal na estrada.
-const CACHE = 'viagem-v5'
+const CACHE = 'viagem-v6'
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'manifest.webmanifest', 'icon.png'].map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()))
 })
