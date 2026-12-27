@@ -28,7 +28,13 @@ button:disabled{opacity:.45}
 button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #clear{border:0;min-height:44px;font-size:15px}
 [hidden]{display:none!important}ol{padding-left:1.3em;margin:0 0 18px}li{margin-bottom:10px}h2{font-size:24px;line-height:1.2;margin:0 0 12px}
-textarea{width:100%;height:120px;font:16px monospace}
+textarea{width:100%;height:96px;padding:12px;margin:0 0 10px;border:2px solid var(--soft);border-radius:14px;background:none;color:inherit;font:17px/1.4 system-ui,sans-serif}
+label{display:block;font-weight:700;margin:22px 0 6px}
+#rec.on{background:#c22b21;border-color:#c22b21;color:#fff}
+#log{list-style:none;padding:0;margin:18px 0}#log li{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);overflow-wrap:anywhere}#log small{display:block;color:var(--soft);font-size:14px}
+#heart{position:fixed;inset:0;z-index:2;overflow:auto;background:#c22b21;color:#fff;padding:max(24px,env(safe-area-inset-top)) 20px 24px;text-align:center}
+#heart>*{max-width:420px;margin-inline:auto}#heart h2{font-size:30px}#heart button{border-color:#fff;color:#fff}
+canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:none;border-radius:24px;background:#a82118}
 </style>
 </head>
 <body>
@@ -51,23 +57,41 @@ textarea{width:100%;height:120px;font:16px monospace}
 <main id="app">
   <p id="n"></p>
   <p id="last" class="soft"></p>
-  <button id="now">Marcar onde estou agora</button>
+  <div id="live">
+    <button id="now">Marcar onde estou agora</button>
+    <label for="note">Anotação</label>
+    <textarea id="note" placeholder="O que você está vendo?"></textarea>
+    <button id="save">Guardar anotação</button>
+    <button id="rec">Gravar áudio</button>
+  </div>
+  <ul id="log"></ul>
+  <button id="end">Encerrar a viagem</button>
   <button id="send">Enviar a viagem</button>
-  <textarea id="raw" readonly hidden aria-label="Pontos da viagem"></textarea>
+  <textarea id="raw" readonly hidden aria-label="Dados da viagem"></textarea>
   <p>Abra quando quiser, espere aparecer “Ponto guardado” e pode bloquear a tela. Com a página aberta, ela marca outro ponto a cada 10 minutos.</p>
-  <p class="soft">Os pontos ficam só neste celular até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
+  <p class="soft">Pontos, anotações e áudios ficam só neste celular, sem gastar internet, até você tocar em Enviar. Use sempre o mesmo navegador, fora da aba anônima, e não limpe os dados dele até o fim da viagem.</p>
   <button id="clear">Apagar tudo</button>
 </main>
+<section id="heart" role="dialog" aria-modal="true" aria-labelledby="ht" hidden>
+  <h2 id="ht">Desenhe um coração</h2>
+  <p id="hmsg" role="status">É o seu jeito de dizer “te amo” e encerrar a viagem.</p>
+  <canvas id="pad" aria-label="Área para desenhar o coração com o dedo"></canvas>
+  <button id="force" hidden>Encerrar sem o desenho</button>
+  <button id="back">Voltar para a viagem</button>
+</section>
 <script>
 {
-const KEY = 'viagem-pontos-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
+const KEY = 'viagem-pontos-v1', NOTES = 'viagem-notas-v1', END = 'viagem-fim-v1', DRAFT = 'viagem-rascunho-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
 const $ = (id) => document.getElementById(id)
 const say = (t) => { $('msg').textContent = t }
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch { return [] } }
+const read = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or } catch { return or } }
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
+const load = () => read(KEY, [])
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
 // O iPhone separa os dados do ícone e do Safari: pede a instalação antes do primeiro ponto.
 let gate = !installed && !load().length
 let points = load(), watch = null, timer = null, best = null, lastTry = 0, armed = null
+let notes = read(NOTES, []), end = read(END, null), audios = [], pack = null, recorder = null, recTimer = null
 
 const hour = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
@@ -75,7 +99,6 @@ function draw() {
   const n = points.length, p = points[n - 1]
   $('n').textContent = n === 1 ? '1 ponto guardado' : `${n} pontos guardados`
   $('last').textContent = p ? `Último: ${hour(p.t)}, precisão de ${p.acc} m` : 'O primeiro entra assim que o GPS responder.'
-  $('send').disabled = $('clear').disabled = !n
   const svg = $('map'), w = svg.clientWidth, h = 190, pad = 16
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
   if (!n) { svg.innerHTML = ''; return }
@@ -107,11 +130,12 @@ function finish() {
   }
   points = next
   draw()
+  repack()
   say('Ponto guardado. Pode bloquear a tela.')
 }
 
 function capture() {
-  if (gate || watch !== null || document.hidden) return
+  if (gate || end || watch !== null || document.hidden) return
   if (!navigator.geolocation) { say('Este navegador não tem GPS. Abra no Safari.'); return }
   lastTry = Date.now(); best = null
   $('now').disabled = true
@@ -128,33 +152,198 @@ function capture() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (best) finish(); else if (watch !== null) stop() }
+  if (document.hidden) { if (recorder) recorder.stop(); if (best) finish(); else if (watch !== null) stop() }
   else capture()
 })
 setInterval(() => { if (Date.now() - lastTry >= EVERY) capture() }, 15e3)
 $('now').onclick = capture
 
+// Áudios: IndexedDB, porque não cabem no localStorage.
+const db = new Promise((ok, no) => {
+  const q = indexedDB.open('viagem', 1)
+  q.onupgradeneeded = () => q.result.createObjectStore('audios', { keyPath: 't' })
+  q.onsuccess = () => ok(q.result)
+  q.onerror = () => no(q.error)
+})
+db.catch(() => {})
+const store = async (mode, fn) => {
+  const tx = (await db).transaction('audios', mode), q = fn(tx.objectStore('audios'))
+  return new Promise((ok, no) => { tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = () => no(tx.error) })
+}
+const base64 = (buf, type) => new Promise((ok) => {
+  const f = new FileReader()
+  f.onload = () => ok(f.result.split(',')[1])
+  f.readAsDataURL(new Blob([buf], { type }))
+})
+
+// O arquivo fica pronto antes do toque: o iPhone só abre o Compartilhar logo após o toque.
+let packing = 0
+async function repack() {
+  const mine = ++packing
+  pack = null
+  const none = !points.length && !notes.length && !audios.length
+  $('send').disabled = true
+  $('clear').disabled = none
+  const list = []
+  for (const a of audios) list.push({ t: a.t, seg: a.seg, tipo: a.type, base64: await base64(a.buf, a.type) })
+  if (mine !== packing) return
+  pack = JSON.stringify({ viagem: 2, pontos: points, notas: notes, audios: list, fim: end })
+  $('send').disabled = none
+}
+
+function drawLog() {
+  const items = [...notes.map((x) => ({ t: x.t, text: x.texto })), ...audios.map((x) => ({ t: x.t, text: `Áudio de ${x.seg} s` }))].sort((x, y) => y.t - x.t)
+  $('log').replaceChildren(...items.map((x) => {
+    const li = document.createElement('li'), when = document.createElement('small')
+    when.textContent = hour(x.t)
+    li.append(when, x.text)
+    return li
+  }))
+}
+
+$('note').value = read(DRAFT, '')
+$('note').oninput = () => write(DRAFT, $('note').value)
+$('save').onclick = () => {
+  const texto = $('note').value.trim()
+  if (!texto) { $('note').focus(); return }
+  const next = [...notes, { t: Date.now(), texto }]
+  if (!write(NOTES, next)) { say('Não consegui guardar a anotação. O texto continua aí.'); return }
+  notes = next
+  $('note').value = ''; write(DRAFT, '')
+  drawLog(); repack(); say('Anotação guardada.')
+}
+
+$('rec').onclick = async () => {
+  if (recorder) { recorder.stop(); return }
+  if (!window.MediaRecorder || !navigator.mediaDevices) { say('Este celular não grava áudio por aqui. Use a anotação.'); return }
+  $('rec').disabled = true
+  let stream
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch {
+    say('O microfone está bloqueado. Toque em Permitir quando o celular pedir.'); return
+  } finally { $('rec').disabled = false }
+  const t = Date.now(), parts = [], rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000 })
+  recorder = rec
+  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data) }
+  rec.onstop = async () => {
+    clearInterval(recTimer)
+    stream.getTracks().forEach((k) => k.stop())
+    recorder = null
+    $('rec').classList.remove('on'); $('rec').textContent = 'Gravar áudio'
+    if (!parts.length) { say('O áudio saiu vazio. Tente de novo.'); return }
+    const type = rec.mimeType || parts[0].type
+    const item = { t, seg: Math.max(1, Math.round((Date.now() - t) / 1000)), type, buf: await new Blob(parts, { type }).arrayBuffer() }
+    try { await store('readwrite', (o) => o.put(item)) } catch { say('Não consegui guardar o áudio neste celular.'); return }
+    audios.push(item)
+    drawLog(); repack(); say('Áudio guardado no celular.')
+  }
+  const tick = () => { $('rec').textContent = `Parar e guardar (${Math.round((Date.now() - t) / 1000)} s)` }
+  rec.start(1000)
+  $('rec').classList.add('on'); tick(); recTimer = setInterval(tick, 1000)
+  say('Gravando. Não bloqueie a tela até parar.')
+}
+
 $('send').onclick = async () => {
-  const text = JSON.stringify({ viagem: 1, pontos: points })
+  const text = pack
+  if (!text) return
   const file = new File([text], 'viagem.txt', { type: 'text/plain' })
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return } catch (e) { if (e.name === 'AbortError') return }
   }
   $('raw').hidden = false; $('raw').value = text; $('raw').select()
-  try { await navigator.clipboard.writeText(text); say('Pontos copiados. Agora cole na conversa.') } catch { say('Copie o texto abaixo e cole na conversa.') }
+  try { await navigator.clipboard.writeText(text); say('Viagem copiada. Agora cole na conversa.') } catch { say('Copie o texto abaixo e cole na conversa.') }
 }
 
-$('clear').onclick = () => {
+// Encerrar: um coração desenhado com o dedo, em um ou mais traços.
+const pad = $('pad'), ctx = pad.getContext('2d')
+let strokes = [], misses = 0, judge = null
+const heartAt = (a) => [0.5 + Math.sin(a) ** 3 * 0.36, 0.47 - (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16 * 0.36]
+
+function paint() {
+  const w = pad.width = pad.height = Math.round(pad.clientWidth * devicePixelRatio)
+  ctx.lineCap = ctx.lineJoin = 'round'
+  const line = (pts) => { ctx.beginPath(); pts.forEach(([x, y]) => ctx.lineTo(x * w, y * w)); ctx.stroke() }
+  ctx.setLineDash([w * 0.012, w * 0.03]); ctx.lineWidth = w * 0.01; ctx.strokeStyle = '#ffffff80'
+  line(Array.from({ length: 81 }, (_, i) => heartAt(i / 80 * 2 * Math.PI)))
+  ctx.setLineDash([]); ctx.lineWidth = w * 0.03; ctx.strokeStyle = '#fff'
+  strokes.forEach(line)
+}
+
+// Reconhece pelo contorno: dois lobos em cima, vale no meio e ponta embaixo.
+function isHeart(all) {
+  const pts = []
+  for (const s of all) for (let i = 1; i < s.length; i++) {
+    const [ax, ay] = s[i - 1], [bx, by] = s[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.005))
+    for (let j = 0; j <= n; j++) pts.push([ax + (bx - ax) * j / n, ay + (by - ay) * j / n])
+  }
+  if (pts.length < 40) return false
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0
+  if (w < 0.25 || h < 0.25 || w / h > 2 || h / w > 2) return false
+  const q = pts.map(([x, y]) => [(x - x0) / w, (y - y0) / h])
+  const top = (a, b) => Math.min(...q.filter(([x]) => x >= a && x <= b).map(([, y]) => y))
+  const width = (y) => { const r = q.filter((p) => Math.abs(p[1] - y) < 0.04).map((p) => p[0]); return r.length ? Math.max(...r) - Math.min(...r) : 0 }
+  let notch = 0
+  for (let x = 0.3; x <= 0.7; x += 0.04) { const v = top(x - 0.03, x + 0.03); if (v < 1) notch = Math.max(notch, v) }
+  const tip = q.reduce((a, b) => (b[1] > a[1] ? b : a))[0]
+  return notch > 0.08 && notch < 0.6 && top(0, 0.45) < 0.2 && top(0.55, 1) < 0.2 &&
+    tip > 0.25 && tip < 0.75 && width(0.4) > 0.6 && width(0.85) < 0.62 && width(0.85) < width(0.4) * 0.75
+}
+
+const spot = (e) => { const b = pad.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height].map((v) => +v.toFixed(3)) }
+let drawing = false
+pad.onpointerdown = (e) => { clearTimeout(judge); drawing = true; pad.setPointerCapture(e.pointerId); strokes.push([spot(e)]); paint() }
+pad.onpointermove = (e) => { if (drawing) { strokes.at(-1).push(spot(e)); paint() } }
+pad.onpointerup = pad.onpointercancel = () => {
+  if (!drawing) return
+  drawing = false
+  if (isHeart(strokes)) { finishTrip(strokes); return }
+  // Espera um pouco: ela pode estar fazendo o coração em dois traços.
+  judge = setTimeout(() => {
+    strokes = []; misses++; paint()
+    $('hmsg').textContent = 'Quase! Siga o pontilhado: duas curvas em cima e a ponta embaixo.'
+    $('force').hidden = misses < 3
+  }, 1500)
+}
+
+function finishTrip(drawn) {
+  const e = { t: Date.now(), coracao: drawn }
+  if (!write(END, e)) { $('hmsg').textContent = 'Não consegui guardar. Tente de novo.'; strokes = []; paint(); return }
+  if (recorder) recorder.stop()
+  stop()
+  end = e
+  $('heart').hidden = true
+  showEnd(); repack()
+}
+function showEnd() {
+  $('live').hidden = Boolean(end)
+  $('end').textContent = end ? 'Reabrir a viagem' : 'Encerrar a viagem'
+  if (end) say(`${end.coracao ? 'Coração recebido. ' : ''}Viagem encerrada. Com internet, toque em “Enviar a viagem”.`)
+}
+$('end').onclick = () => {
+  if (end) {
+    try { localStorage.removeItem(END) } catch {}
+    end = null; showEnd(); repack(); say('Viagem reaberta.'); capture(); return
+  }
+  strokes = []; misses = 0; $('force').hidden = true
+  $('hmsg').textContent = 'É o seu jeito de dizer “te amo” e encerrar a viagem.'
+  $('heart').hidden = false; paint(); $('back').focus()
+}
+$('back').onclick = () => { clearTimeout(judge); $('heart').hidden = true; $('end').focus() }
+$('force').onclick = () => { clearTimeout(judge); finishTrip(null) }
+
+$('clear').onclick = async () => {
   if (!armed) {
-    $('clear').textContent = 'Toque de novo para apagar todos os pontos'
+    $('clear').textContent = 'Toque de novo para apagar pontos, anotações e áudios'
     armed = setTimeout(() => { armed = null; $('clear').textContent = 'Apagar tudo' }, 4000)
     return
   }
   clearTimeout(armed); armed = null
   $('clear').textContent = 'Apagar tudo'
-  try { localStorage.removeItem(KEY) } catch {}
-  points = []; $('raw').hidden = true; $('raw').value = ''
-  draw(); say('Tudo apagado.')
+  if (recorder) { say('Pare a gravação antes de apagar.'); return }
+  try { for (const k of [KEY, NOTES, END, DRAFT]) localStorage.removeItem(k) } catch {}
+  await store('readwrite', (o) => o.clear()).catch(() => {})
+  points = []; notes = []; audios = []; end = null; $('note').value = ''; $('raw').hidden = true; $('raw').value = ''
+  draw(); drawLog(); showEnd(); repack(); say('Tudo apagado.')
 }
 
 addEventListener('resize', draw)
@@ -169,7 +358,15 @@ function showGate() {
 $('skip').onclick = () => { gate = false; showGate(); draw(); capture() }
 showGate()
 draw()
+drawLog()
+if (!gate) showEnd()
 capture()
+repack()
+store('readonly', (o) => o.getAll()).then((all) => {
+  const have = new Set(audios.map((a) => a.t))
+  audios = [...all.filter((a) => !have.has(a.t)), ...audios]
+  drawLog(); repack()
+}).catch(() => {})
 }
 </script>
 </body>
