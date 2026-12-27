@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffcf33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Viagem">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Diário da viagem</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#10201c);--ink:light-dark(#142b25,#eef7f3);--soft:light-dark(#50655f,#a9c0b8);--top:#ffcf33;--btn:light-dark(#0b5b48,#7fe0c0);--on:light-dark(#fff,#0b2019)}
@@ -22,6 +27,7 @@ button{display:block;width:100%;min-height:54px;margin:0 0 12px;border:2px solid
 button:disabled{opacity:.45}
 button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #clear{border:0;min-height:44px;font-size:15px}
+[hidden]{display:none!important}ol{padding-left:1.3em;margin:0 0 18px}li{margin-bottom:10px}h2{font-size:24px;line-height:1.2;margin:0 0 12px}
 textarea{width:100%;height:120px;font:16px monospace}
 </style>
 </head>
@@ -31,7 +37,18 @@ textarea{width:100%;height:120px;font:16px monospace}
   <p id="msg" role="status">Abrindo…</p>
   <svg id="map" role="img" aria-label="Desenho do caminho marcado"></svg>
 </header>
-<main>
+<main id="install" hidden>
+  <h2>Primeiro, coloque na tela inicial</h2>
+  <ol>
+    <li>No Safari, toque em <b>Compartilhar</b> (quadrado com a seta para cima). Se não aparecer, toque antes em <b>•••</b>.</li>
+    <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+    <li>Toque em <b>Adicionar</b>.</li>
+    <li>Feche esta página e abra o ícone <b>Viagem</b>, ainda com internet.</li>
+  </ol>
+  <button id="skip">Usar sem instalar</button>
+  <p class="soft">Escolha um jeito e fique nele: o ícone e o navegador guardam os pontos separados.</p>
+</main>
+<main id="app">
   <p id="n"></p>
   <p id="last" class="soft"></p>
   <button id="now">Marcar onde estou agora</button>
@@ -47,6 +64,9 @@ const KEY = 'viagem-pontos-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
 const $ = (id) => document.getElementById(id)
 const say = (t) => { $('msg').textContent = t }
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch { return [] } }
+const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+// O iPhone separa os dados do ícone e do Safari: pede a instalação antes do primeiro ponto.
+let gate = !installed && !load().length
 let points = load(), watch = null, timer = null, best = null, lastTry = 0, armed = null
 
 const hour = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -91,7 +111,7 @@ function finish() {
 }
 
 function capture() {
-  if (watch !== null || document.hidden) return
+  if (gate || watch !== null || document.hidden) return
   if (!navigator.geolocation) { say('Este navegador não tem GPS. Abra no Safari.'); return }
   lastTry = Date.now(); best = null
   $('now').disabled = true
@@ -140,6 +160,14 @@ $('clear').onclick = () => {
 addEventListener('resize', draw)
 navigator.serviceWorker?.register('sw.js').catch(() => {})
 navigator.storage?.persist?.().catch(() => {})
+function showGate() {
+  $('install').hidden = !gate
+  $('app').hidden = gate
+  $('map').style.display = gate ? 'none' : ''
+  if (gate) say('Marca o caminho da viagem, um ponto a cada vez que você abre.')
+}
+$('skip').onclick = () => { gate = false; showGate(); draw(); capture() }
+showGate()
 draw()
 capture()
 }
