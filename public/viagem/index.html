@@ -36,8 +36,8 @@ label{display:block;font-weight:700;margin:22px 0 6px}
 #heart{position:fixed;inset:0;z-index:2;overflow:auto;background:#c22b21;color:#fff;padding:max(24px,env(safe-area-inset-top)) 20px 24px;text-align:center}
 #heart>*{max-width:420px;margin-inline:auto}#heart h2{font-size:30px}#heart button{border-color:#fff;color:#fff}
 canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:none;border-radius:24px;background:#a82118}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
-.tiles button{aspect-ratio:1;min-height:0;margin:0;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:18px;background:var(--tile);color:var(--ink);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:10px;margin-bottom:12px}
+.tiles button{height:84px;min-height:0;margin:0;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:18px;background:var(--tile);color:var(--ink);font-size:14px}
 .tiles svg{width:30px;height:30px;margin:0;fill:none;stroke:var(--btn);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #rec.on svg{stroke:#fff}
 #write{display:flex;gap:10px;margin-bottom:18px}#write textarea{flex:1;min-width:0;height:64px;margin:0;border:0;background:var(--tile);resize:none}#write button{width:auto;min-height:0;margin:0;padding:0 16px;border:0;background:var(--btn);color:var(--on);font-size:15px}
@@ -94,7 +94,7 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
     <button id="send">Enviar a viagem</button>
   </div>
   <textarea id="raw" readonly hidden aria-label="Dados da viagem"></textarea>
-  <p class="soft">Com a página aberta, entra um ponto a cada 10 minutos. Anotações, áudios e fotos ficam só neste celular até você tocar em Enviar. Use sempre o mesmo ícone ou navegador e não limpe os dados dele.</p>
+  <p class="soft">Esta página não marca mais a sua localização. Anotações, áudios e fotos ficam só neste celular até você tocar em Enviar. Use sempre o mesmo ícone ou navegador e não limpe os dados dele.</p>
   <button id="clear">Apagar tudo</button>
 </main>
 <section id="heart" role="dialog" aria-modal="true" aria-labelledby="ht" hidden>
@@ -107,6 +107,8 @@ canvas{display:block;width:100%;aspect-ratio:1;margin-block:14px;touch-action:no
 <script>
 {
 const KEY = 'viagem-pontos-v1', NOTES = 'viagem-notas-v1', END = 'viagem-fim-v1', DRAFT = 'viagem-rascunho-v1', LIVE = 'viagem-aovivo-v1', EVERY = 10 * 60e3, LIMIT = 45e3, GOOD = 40
+// Viagem terminada: sem GPS e sem ao vivo. O que foi guardado continua aqui para enviar.
+const OFF = true
 const $ = (id) => document.getElementById(id)
 const say = (t) => { $('msg').textContent = t }
 const read = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or } catch { return or } }
@@ -114,7 +116,7 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); retu
 const load = () => read(KEY, [])
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
 // O iPhone separa os dados do ícone e do Safari: pede a instalação antes do primeiro ponto.
-let gate = !installed && !load().length
+let gate = !OFF && !installed && !load().length
 let points = load(), watch = null, timer = null, best = null, lastTry = 0, armed = null
 let notes = read(NOTES, []), end = read(END, null), audios = [], photos = [], pack = null, recorder = null, recTimer = null
 
@@ -123,7 +125,7 @@ const hour = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month:
 function draw() {
   const n = points.length, p = points[n - 1]
   $('n').textContent = n === 1 ? '1 ponto guardado' : `${n} pontos guardados`
-  $('last').textContent = p ? `Último: ${hour(p.t)}, precisão de ${p.acc} m` : 'O primeiro entra assim que o GPS responder.'
+  $('last').textContent = p ? `Último: ${hour(p.t)}, precisão de ${p.acc} m` : OFF ? '' : 'O primeiro entra assim que o GPS responder.'
   const svg = $('map'), w = svg.clientWidth, h = 130, pad = 16
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
   if (!n) { svg.innerHTML = ''; return }
@@ -160,7 +162,7 @@ function finish() {
 }
 
 function capture() {
-  if (gate || end || watch !== null || document.hidden) return
+  if (OFF || gate || end || watch !== null || document.hidden) return
   if (!navigator.geolocation) { say('Este navegador não tem GPS. Abra no Safari.'); return }
   lastTry = Date.now(); best = null
   $('now').disabled = true
@@ -185,6 +187,7 @@ $('now').onclick = capture
 
 // Ao vivo: só com a permissão dela. Cada pacote sai cifrado e só o link de quem acompanha abre.
 const TOPIC = 'viagem-47939d084327caa63b087924', PUB = { kty: 'EC', crv: 'P-256', x: 'xMWu9doCyEIuEXZzwJDzq2X_Ixd0Xxvkn_1osg44dgQ', y: 'kgwWxj3S_fAMSen1idkZkB49f9aDIdAonDBqNS5QWn8' }
+if (OFF) try { localStorage.removeItem(LIVE) } catch {}
 let live = read(LIVE, { on: false, sent: 0, fim: null }), sending = false
 
 async function seal(data) {
@@ -199,7 +202,7 @@ async function seal(data) {
 
 // Manda o que falta; sem internet, fica na fila até a próxima vez.
 async function sync() {
-  if (sending || !live.on) return
+  if (OFF || sending || !live.on) return
   sending = true
   try {
     for (;;) {
@@ -485,6 +488,10 @@ showGate()
 draw()
 drawLog()
 if (!gate) showEnd()
+if (OFF) {
+  $('now').hidden = $('share').hidden = true
+  if (!end) say('GPS desligado. Toque em “Enviar a viagem” para mandar o que você guardou.')
+}
 capture()
 repack()
 store('readonly', (o) => o.getAll()).then((all) => {
